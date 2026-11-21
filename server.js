@@ -140,6 +140,9 @@ app.use((req, res, next) => {
 // -----------------------------
 // Routes
 // -----------------------------
+const pingRoutes = require('./Routes/ping');
+app.use('/api/ping', pingRoutes);
+
 const commentRoutes = require("./Routes/comments");
 app.use("/api/comments", commentRoutes);
 
