@@ -175,6 +175,9 @@ app.use('/api/livetv', liveTvRoutes);
 const appConfigRoutes = require('./Routes/appConfig');
 app.use('/api/app-config', appConfigRoutes);
 
+const notificationRoutes = require('./Routes/notifications');
+app.use('/api/notifications', notificationRoutes);
+
 const downloadRoutes = require('./Routes/downloads');
 app.use('/api/downloads', downloadRoutes);
 
