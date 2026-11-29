@@ -9,12 +9,15 @@ const cors = require("cors");
 const dns = require("dns");
 const { closeBrowser } = require("./utils/streamResolver");
 const { isBot, prerenderPage, closeBrowser: closePrerenderBrowser } = require("./utils/prerender");
+const Stat = require("./models/Stat");
+const { statsThrottle } = require("./middleware/statsThrottle");
 
 if (dns.setDefaultResultOrder) {
   dns.setDefaultResultOrder("ipv4first");
 }
 
 const app = express();
+app.set("trust proxy", 1);
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: "*", methods: ["GET", "POST"] },
@@ -22,6 +25,8 @@ const io = new Server(server, {
 
 const allowedOrigins = [
   "http://localhost:5173",
+  "http://localhost",
+  "capacitor://localhost",
   "https://moviereact-zzye.onrender.com",
 ];
 
@@ -142,6 +147,21 @@ app.use((req, res, next) => {
 // -----------------------------
 const pingRoutes = require('./Routes/ping');
 app.use('/api/ping', pingRoutes);
+
+const statsRoutes = require('./Routes/stats');
+app.use('/api/stats', statsRoutes);
+
+app.get('/api/download/apk', statsThrottle, async (req, res) => {
+  if (!req.statsThrottled) {
+    try {
+      await Stat.create({ type: 'apk_download' });
+    } catch (error) {
+      console.error('Record APK download stat error:', error);
+    }
+  }
+
+  return res.redirect(302, 'https://moviereact-zzye.onrender.com/app/tobbihub.apk');
+});
 
 const commentRoutes = require("./Routes/comments");
 app.use("/api/comments", commentRoutes);
