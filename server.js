@@ -198,6 +198,9 @@ app.use('/api/app-config', appConfigRoutes);
 const notificationRoutes = require('./Routes/notifications');
 app.use('/api/notifications', notificationRoutes);
 
+const deviceRoutes = require('./Routes/devices');
+app.use('/api/devices', deviceRoutes);
+
 const downloadRoutes = require('./Routes/downloads');
 app.use('/api/downloads', downloadRoutes);
 

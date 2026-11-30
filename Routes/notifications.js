@@ -97,7 +97,18 @@ router.post('/', protect, adminOnly, async (req, res) => {
       type: b.type || 'announcement',
       link: b.link !== undefined ? String(b.link).trim() : '',
     });
-    return res.status(201).json({ item: doc });
+
+    let push;
+    if (b.push === true) {
+      try {
+        const { sendToAll } = require('../lib/fcm');
+        push = await sendToAll({ title: doc.title, body: doc.body, link: doc.link });
+      } catch (err) {
+        push = { error: true };
+      }
+    }
+
+    return res.status(201).json({ item: doc, ...(push ? { push } : {}) });
   } catch (err) {
     return res.status(500).json({ error: err.message, code: 500 });
   }
