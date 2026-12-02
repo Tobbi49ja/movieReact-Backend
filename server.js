@@ -20,12 +20,13 @@ const app = express();
 app.set("trust proxy", 1);
 const server = http.createServer(app);
 const io = new Server(server, {
-  cors: { origin: "*", methods: ["GET", "POST"] },
+  cors: { origin: allowedOrigins, methods: ["GET", "POST"] },
 });
 
 const allowedOrigins = [
   "http://localhost:5173",
   "http://localhost",
+  "https://localhost",
   "capacitor://localhost",
   "https://moviereact-zzye.onrender.com",
 ];
