@@ -19,9 +19,6 @@ if (dns.setDefaultResultOrder) {
 const app = express();
 app.set("trust proxy", 1);
 const server = http.createServer(app);
-const io = new Server(server, {
-  cors: { origin: allowedOrigins, methods: ["GET", "POST"] },
-});
 
 const allowedOrigins = [
   "http://localhost:5173",
@@ -30,6 +27,10 @@ const allowedOrigins = [
   "capacitor://localhost",
   "https://moviereact-zzye.onrender.com",
 ];
+
+const io = new Server(server, {
+  cors: { origin: allowedOrigins, methods: ["GET", "POST"] },
+});
 
 app.use(
   cors({
