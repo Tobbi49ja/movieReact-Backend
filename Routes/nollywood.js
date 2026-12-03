@@ -106,9 +106,10 @@ function mergeResults(movieData, tvData, page) {
 // -----------------------------
 router.get("/trending", async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page) || 1);
+  const today = new Date().toISOString().slice(0, 10);
 
   try {
-    const url = `${TMDB_BASE}/discover/movie?api_key=${TMDB_KEY}&language=en-US&with_origin_country=NG&sort_by=primary_release_date.desc&vote_count.gte=5&include_adult=false&page=${page}`;
+    const url = `${TMDB_BASE}/discover/movie?api_key=${TMDB_KEY}&language=en-US&with_origin_country=NG&sort_by=primary_release_date.desc&vote_count.gte=1&primary_release_date.lte=${today}&include_adult=false&page=${page}`;
     const data = await fetchTMDB(url);
 
     res.json({
