@@ -9,11 +9,16 @@ const DEFAULTS = {
   latestVersionCode: 1,
   apkUrl: '',
   updateNotice: '',
+  coffeeUrl: '',
+  contactEmail: '',
+  operatorName: '',
   externalLinks: [],
   updatedAt: null,
 };
 
 const VALID_KINDS = ['whatsapp', 'telegram', 'email', 'social', 'other'];
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function isUrlAllowed(u) {
   return (
@@ -25,7 +30,14 @@ function isUrlAllowed(u) {
 
 function validate(body) {
   const errors = [];
-  const strFields = ['latestVersionName', 'apkUrl', 'updateNotice'];
+  const strFields = [
+    'latestVersionName',
+    'apkUrl',
+    'updateNotice',
+    'coffeeUrl',
+    'contactEmail',
+    'operatorName',
+  ];
   for (const f of strFields) {
     if (body[f] !== undefined && body[f] !== null) {
       if (typeof body[f] !== 'string') {
@@ -44,6 +56,18 @@ function validate(body) {
     const t = String(body.apkUrl).trim();
     if (t && !(t.startsWith('https://') || t.startsWith('/'))) {
       errors.push('apkUrl must start with https:// or /');
+    }
+  }
+  if (body.coffeeUrl !== undefined && body.coffeeUrl !== null) {
+    const t = String(body.coffeeUrl).trim();
+    if (t && !t.startsWith('https://')) {
+      errors.push('coffeeUrl must be empty or start with https://');
+    }
+  }
+  if (body.contactEmail !== undefined && body.contactEmail !== null) {
+    const t = String(body.contactEmail).trim();
+    if (t && !EMAIL_PATTERN.test(t)) {
+      errors.push('contactEmail must be empty or a valid email address');
     }
   }
   if (body.externalLinks !== undefined && body.externalLinks !== null) {
@@ -91,6 +115,9 @@ router.get('/', async (req, res) => {
         latestVersionCode: doc.latestVersionCode,
         apkUrl: doc.apkUrl,
         updateNotice: doc.updateNotice,
+        coffeeUrl: doc.coffeeUrl,
+        contactEmail: doc.contactEmail,
+        operatorName: doc.operatorName,
         externalLinks: doc.externalLinks,
         updatedAt: doc.updatedAt,
       },
@@ -113,6 +140,9 @@ router.put('/', protect, adminOnly, async (req, res) => {
     if (b.latestVersionCode !== undefined) update.latestVersionCode = b.latestVersionCode;
     if (b.apkUrl !== undefined) update.apkUrl = String(b.apkUrl).trim();
     if (b.updateNotice !== undefined) update.updateNotice = String(b.updateNotice).trim();
+    if (b.coffeeUrl !== undefined) update.coffeeUrl = String(b.coffeeUrl).trim();
+    if (b.contactEmail !== undefined) update.contactEmail = String(b.contactEmail).trim();
+    if (b.operatorName !== undefined) update.operatorName = String(b.operatorName).trim();
     if (b.externalLinks !== undefined) {
       update.externalLinks = b.externalLinks.map((l) => ({
         label: l.label !== undefined && l.label !== null ? String(l.label).trim() : '',
@@ -134,6 +164,9 @@ router.put('/', protect, adminOnly, async (req, res) => {
         latestVersionCode: doc.latestVersionCode,
         apkUrl: doc.apkUrl,
         updateNotice: doc.updateNotice,
+        coffeeUrl: doc.coffeeUrl,
+        contactEmail: doc.contactEmail,
+        operatorName: doc.operatorName,
         externalLinks: doc.externalLinks,
         updatedAt: doc.updatedAt,
       },

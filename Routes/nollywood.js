@@ -45,6 +45,61 @@ const fetchTMDB = (url) => {
   });
 };
 
+const FILLER_WORDS = [
+  "latest", "new", "newest", "recent", "recently",
+  "release", "releases", "movie", "movies", "film", "films",
+  "nollywood", "nigerian", "show", "shows",
+];
+
+const YEAR_RE = /\b(20\d{2})\b/;
+
+function normalizeQuery(raw) {
+  let q = String(raw || "").toLowerCase().trim();
+  let year = "";
+  const yearMatch = q.match(YEAR_RE);
+  if (yearMatch) {
+    year = yearMatch[1];
+    q = q.replace(yearMatch[0], " ");
+  }
+  q = q
+    .split(/\s+/)
+    .filter((word) => word !== "" && !FILLER_WORDS.includes(word))
+    .join(" ")
+    .trim();
+  return { q, year };
+}
+
+function mergeResults(movieData, tvData, page) {
+  const movieResults = Array.isArray(movieData?.results) ? movieData.results : [];
+  const tvResults = Array.isArray(tvData?.results) ? tvData.results : [];
+
+  const movieMapped = movieResults.map((m) => ({ ...m, media_type: "movie" }));
+  const tvMapped = tvResults.map((t) => ({ ...t, media_type: "tv" }));
+
+  const seen = new Set();
+  const merged = [];
+  for (const item of [...movieMapped, ...tvMapped]) {
+    const key = `${item.media_type}:${item.id}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(item);
+    }
+  }
+
+  merged.sort((a, b) => {
+    const dateA = new Date(a.release_date || a.first_air_date || 0).getTime();
+    const dateB = new Date(b.release_date || b.first_air_date || 0).getTime();
+    return dateB - dateA;
+  });
+
+  return {
+    results: merged,
+    page: movieData?.page || page,
+    total_pages: Math.max(movieData?.total_pages || 1, tvData?.total_pages || 1),
+    source: "tmdb-ng",
+  };
+}
+
 // -----------------------------
 // GET /api/nollywood/trending
 // Nigerian movies sorted by popularity
@@ -70,58 +125,47 @@ router.get("/trending", async (req, res) => {
 
 // -----------------------------
 // GET /api/nollywood/search?q=&page=
-// Search Nigerian movies by query
+// Search Nigerian movies by query; falls back to TMDB discover when the
+// normalised query is empty (filler/year only input).
 // -----------------------------
 router.get("/search", async (req, res) => {
-  const q = (req.query.q || "").trim().slice(0, 100);
+  const rawQ = req.query.q || "";
   const page = Math.max(1, parseInt(req.query.page) || 1);
 
-  if (!q) {
+  if (!rawQ.trim()) {
     return res.status(400).json({ error: "Search query (q) is required" });
   }
 
+  const { q, year } = normalizeQuery(rawQ);
+  const today = new Date().toISOString().slice(0, 10);
+
+  const movieYearParam = year ? `&primary_release_year=${year}` : "";
+  const tvYearParam = year ? `&first_air_date_year=${year}` : "";
+
   try {
-    // Always search both movies and TV shows, then merge and deduplicate.
-    // Movies use region=NG; TV shows use with_origin_country=NG so
-    // Nigerian series surface alongside Nollywood films.
-    const movieUrl = `${TMDB_BASE}/search/movie?api_key=${TMDB_KEY}&language=en-US&query=${encodeURIComponent(q)}&region=NG&page=${page}`;
-    const tvUrl = `${TMDB_BASE}/search/tv?api_key=${TMDB_KEY}&language=en-US&query=${encodeURIComponent(q)}&with_origin_country=NG&page=${page}`;
+    if (!q) {
+      // Discover path: query normalised to nothing (filler/year only).
+      const movieUrl = `${TMDB_BASE}/discover/movie?api_key=${TMDB_KEY}&language=en-US&with_origin_country=NG&sort_by=primary_release_date.desc&primary_release_date.lte=${today}&include_adult=false&page=${page}${movieYearParam}`;
+      const tvUrl = `${TMDB_BASE}/discover/tv?api_key=${TMDB_KEY}&language=en-US&with_origin_country=NG&sort_by=first_air_date.desc&first_air_date.lte=${today}&page=${page}${tvYearParam}`;
+
+      const [movieData, tvData] = await Promise.all([
+        fetchTMDB(movieUrl).catch(() => ({ results: [] })),
+        fetchTMDB(tvUrl).catch(() => ({ results: [] })),
+      ]);
+
+      return res.json(mergeResults(movieData, tvData, page));
+    }
+
+    // Search path: use cleaned query text, pass year as release/air year filter.
+    const movieUrl = `${TMDB_BASE}/search/movie?api_key=${TMDB_KEY}&language=en-US&query=${encodeURIComponent(q)}&region=NG${movieYearParam}&page=${page}`;
+    const tvUrl = `${TMDB_BASE}/search/tv?api_key=${TMDB_KEY}&language=en-US&query=${encodeURIComponent(q)}&with_origin_country=NG${tvYearParam}&page=${page}`;
 
     const [movieData, tvData] = await Promise.all([
       fetchTMDB(movieUrl).catch(() => ({ results: [] })),
       fetchTMDB(tvUrl).catch(() => ({ results: [] })),
     ]);
 
-    const movieResults = Array.isArray(movieData?.results) ? movieData.results : [];
-    const tvResults = Array.isArray(tvData?.results) ? tvData.results : [];
-
-    const movieMapped = movieResults.map((m) => ({ ...m, media_type: "movie" }));
-    const tvMapped = tvResults.map((t) => ({ ...t, media_type: "tv" }));
-
-    // Deduplicate by `${media_type}:${id}`
-    const seen = new Set();
-    const merged = [];
-    for (const item of [...movieMapped, ...tvMapped]) {
-      const key = `${item.media_type}:${item.id}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        merged.push(item);
-      }
-    }
-
-    // Sort by release date / first air date descending (newest first)
-    merged.sort((a, b) => {
-      const dateA = new Date(a.release_date || a.first_air_date || 0).getTime();
-      const dateB = new Date(b.release_date || b.first_air_date || 0).getTime();
-      return dateB - dateA;
-    });
-
-    res.json({
-      results: merged,
-      page: movieData?.page || page,
-      total_pages: Math.max(movieData?.total_pages || 1, tvData?.total_pages || 1),
-      source: "tmdb-ng",
-    });
+    return res.json(mergeResults(movieData, tvData, page));
   } catch (err) {
     console.error("Nollywood search error:", err.message);
     res.status(500).json({ error: "Failed to search Nollywood movies" });
