@@ -100,6 +100,42 @@ function mergeResults(movieData, tvData, page) {
   };
 }
 
+const NG_CACHE = new Map();
+const NG_TTL = 24 * 60 * 60 * 1000;
+const SEARCH_CACHE = new Map();
+const SEARCH_TTL = 10 * 60 * 1000;
+
+async function isNigerianMovie(m) {
+  const hit = NG_CACHE.get(m.id);
+  if (hit && Date.now() - hit.t < NG_TTL) return hit.v;
+  try {
+    const d = await fetchTMDB(`${TMDB_BASE}/movie/${m.id}?api_key=${TMDB_KEY}&language=en-US`);
+    const v =
+      (Array.isArray(d.origin_country) && d.origin_country.includes("NG")) ||
+      (Array.isArray(d.production_countries) &&
+        d.production_countries.some((c) => c.iso_3166_1 === "NG"));
+    NG_CACHE.set(m.id, { v, t: Date.now() });
+    if (NG_CACHE.size > 5000) NG_CACHE.delete(NG_CACHE.keys().next().value);
+    return v;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function filterPool(items, fn, limit = 8) {
+  const flags = new Array(items.length);
+  let i = 0;
+  await Promise.all(
+    Array.from({ length: limit }, async () => {
+      while (i < items.length) {
+        const idx = i++;
+        flags[idx] = await fn(items[idx]);
+      }
+    })
+  );
+  return items.filter((_, k) => flags[k]);
+}
+
 // -----------------------------
 // GET /api/nollywood/trending
 // Nigerian movies sorted by popularity
@@ -157,16 +193,49 @@ router.get("/search", async (req, res) => {
       return res.json(mergeResults(movieData, tvData, page));
     }
 
-    // Search path: use cleaned query text, pass year as release/air year filter.
-    const movieUrl = `${TMDB_BASE}/search/movie?api_key=${TMDB_KEY}&language=en-US&query=${encodeURIComponent(q)}&region=NG${movieYearParam}&page=${page}`;
-    const tvUrl = `${TMDB_BASE}/search/tv?api_key=${TMDB_KEY}&language=en-US&query=${encodeURIComponent(q)}&with_origin_country=NG${tvYearParam}&page=${page}`;
+    if (page > 1) {
+      return res.json({ results: [], page, total_pages: 1, source: "tmdb-ng" });
+    }
+    const cacheKey = `${q.toLowerCase()}|${year || ""}`;
+    const cached = SEARCH_CACHE.get(cacheKey);
+    if (cached && Date.now() - cached.t < SEARCH_TTL) return res.json(cached.data);
 
-    const [movieData, tvData] = await Promise.all([
-      fetchTMDB(movieUrl).catch(() => ({ results: [] })),
-      fetchTMDB(tvUrl).catch(() => ({ results: [] })),
+    const pages = [1, 2, 3];
+    const grab = async (kind, extra) =>
+      (
+        await Promise.all(
+          pages.map((p) =>
+            fetchTMDB(
+              `${TMDB_BASE}/search/${kind}?api_key=${TMDB_KEY}&language=en-US&query=${encodeURIComponent(q)}${extra}&page=${p}`
+            ).catch(() => ({ results: [] }))
+          )
+        )
+      ).flatMap((r) => r.results || []);
+
+    const [movieAll, tvAll] = await Promise.all([
+      grab("movie", movieYearParam),
+      grab("tv", tvYearParam),
     ]);
 
-    return res.json(mergeResults(movieData, tvData, page));
+    const langs = new Set(["en", "yo", "ig", "ha", "pcm"]);
+    const movieCands = movieAll.filter((m) => langs.has(m.original_language)).slice(0, 30);
+    const movies = await filterPool(movieCands, isNigerianMovie, 8);
+    const tv = tvAll.filter(
+      (t) => Array.isArray(t.origin_country) && t.origin_country.includes("NG")
+    );
+
+    const merged = mergeResults({ results: movies }, { results: tv }, 1);
+    merged.total_pages = 1;
+    const ql = q.toLowerCase();
+    merged.results.sort(
+      (a, b) =>
+        ((b.title || b.name || "").toLowerCase() === ql) -
+        ((a.title || a.name || "").toLowerCase() === ql)
+    );
+
+    SEARCH_CACHE.set(cacheKey, { data: merged, t: Date.now() });
+    if (SEARCH_CACHE.size > 500) SEARCH_CACHE.delete(SEARCH_CACHE.keys().next().value);
+    return res.json(merged);
   } catch (err) {
     console.error("Nollywood search error:", err.message);
     res.status(500).json({ error: "Failed to search Nollywood movies" });
