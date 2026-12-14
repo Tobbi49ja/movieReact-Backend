@@ -1,8 +1,25 @@
 // server/Routes/livetv.js
-// Live TV channels via iptv-org free M3U playlists
+// Live TV channels via iptv-org free M3U playlists, backed by the LiveChannel
+// collection refilled daily from iptv-org channels.json + streams.json (Stage 3a).
+// When the collection is empty or MongoDB is unavailable, the legacy per-category
+// M3U fetch below keeps the existing behaviour. Route shapes are unchanged.
 const express = require("express");
 const router = express.Router();
 const https = require("https");
+const mongoose = require("mongoose");
+const LiveChannel = require("../models/LiveChannel");
+const {
+  ALLOWED_COUNTRIES,
+  startLiveTvJobs,
+} = require("../lib/liveTvRefill");
+
+const GENRE_CATEGORIES = new Set([
+  "sports",
+  "kids",
+  "news",
+  "documentary",
+  "entertainment",
+]);
 
 const CATEGORIES = {
   sports: "https://iptv-org.github.io/iptv/categories/sports.m3u",
@@ -62,7 +79,76 @@ function parseM3U(text) {
   return channels.filter((c) => c.url && c.logo);
 }
 
+// ---- Stage 3a: DB-backed channel source (falls back to the M3U path above) ----
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function serializeChannel(doc) {
+  return {
+    name: doc.name,
+    logo: doc.logo || "",
+    group: doc.group || "",
+    url: doc.url,
+  };
+}
+
+// Returns null when the DB source cannot be used (not connected, empty
+// collection, or query error) so callers fall back to the legacy M3U path.
+// An empty array is a valid result once the collection has been refilled.
+async function getChannelsFromDb(category) {
+  if (mongoose.connection.readyState !== 1) return null;
+  if ((await LiveChannel.estimatedDocumentCount()) === 0) return null;
+
+  const filter = {
+    country: { $in: ALLOWED_COUNTRIES },
+    healthy: { $ne: false },
+  };
+  if (category === "nigerian") {
+    filter.country = "NG";
+  } else if (GENRE_CATEGORIES.has(category)) {
+    filter.categories = category;
+  } else {
+    return null;
+  }
+
+  const docs = await LiveChannel.find(filter).sort({ name: 1 }).lean();
+  return docs.map(serializeChannel);
+}
+
+async function searchChannelsInDb(q) {
+  if (mongoose.connection.readyState !== 1) return null;
+  if ((await LiveChannel.estimatedDocumentCount()) === 0) return null;
+
+  const docs = await LiveChannel.find({
+    name: { $regex: escapeRegExp(q), $options: "i" },
+    country: { $in: ALLOWED_COUNTRIES },
+    healthy: { $ne: false },
+  })
+    .sort({ name: 1 })
+    .lean();
+
+  const seen = new Set();
+  const channels = [];
+  for (const doc of docs) {
+    const channel = serializeChannel(doc);
+    const key = `${channel.name}|${channel.url}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    channels.push(channel);
+  }
+  return channels;
+}
+
 async function getChannels(category) {
+  try {
+    const dbChannels = await getChannelsFromDb(category);
+    if (dbChannels) return dbChannels;
+  } catch (err) {
+    console.error("Live TV DB channels error, falling back to M3U:", err.message);
+  }
+
   const now = Date.now();
   const cached = cache[category];
   if (cached && now - cached.timestamp < TTL) {
@@ -128,6 +214,15 @@ router.get("/search", async (req, res) => {
   }
 
   try {
+    try {
+      const dbChannels = await searchChannelsInDb(q);
+      if (dbChannels) {
+        return res.json({ channels: dbChannels, total: dbChannels.length });
+      }
+    } catch (err) {
+      console.error("Live TV DB search error, falling back to M3U:", err.message);
+    }
+
     const results = await Promise.all(
       Object.keys(CATEGORIES).map((cat) =>
         getChannels(cat).catch(() => [])
@@ -151,5 +246,12 @@ router.get("/search", async (req, res) => {
     res.status(500).json({ error: "Failed to search live TV channels" });
   }
 });
+
+// Refill on startup when the collection is empty, then refill + health check daily.
+try {
+  startLiveTvJobs();
+} catch (err) {
+  console.error("Live TV scheduler start failed:", err.message);
+}
 
 module.exports = router;
