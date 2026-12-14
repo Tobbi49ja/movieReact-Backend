@@ -19,6 +19,7 @@ const GENRE_CATEGORIES = new Set([
   "news",
   "documentary",
   "entertainment",
+  "music",
 ]);
 
 const CATEGORIES = {
@@ -27,6 +28,7 @@ const CATEGORIES = {
   news: "https://iptv-org.github.io/iptv/categories/news.m3u",
   documentary: "https://iptv-org.github.io/iptv/categories/documentary.m3u",
   entertainment: "https://iptv-org.github.io/iptv/categories/entertainment.m3u",
+  music: "https://iptv-org.github.io/iptv/categories/music.m3u",
   nigerian: "https://iptv-org.github.io/iptv/countries/ng.m3u",
 };
 
