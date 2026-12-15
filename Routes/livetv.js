@@ -99,7 +99,7 @@ function serializeChannel(doc) {
 // Returns null when the DB source cannot be used (not connected, empty
 // collection, or query error) so callers fall back to the legacy M3U path.
 // An empty array is a valid result once the collection has been refilled.
-async function getChannelsFromDb(category) {
+async function getChannelsFromDb(category, language) {
   if (mongoose.connection.readyState !== 1) return null;
   if ((await LiveChannel.estimatedDocumentCount()) === 0) return null;
 
@@ -107,6 +107,9 @@ async function getChannelsFromDb(category) {
     country: { $in: ALLOWED_COUNTRIES },
     healthy: { $ne: false },
   };
+  if (typeof language === "string" && language.length) {
+    filter.languages = language.toLowerCase();
+  }
   if (category === "nigerian") {
     filter.country = "NG";
   } else if (GENRE_CATEGORIES.has(category)) {
@@ -119,15 +122,20 @@ async function getChannelsFromDb(category) {
   return docs.map(serializeChannel);
 }
 
-async function searchChannelsInDb(q) {
+async function searchChannelsInDb(q, language) {
   if (mongoose.connection.readyState !== 1) return null;
   if ((await LiveChannel.estimatedDocumentCount()) === 0) return null;
 
-  const docs = await LiveChannel.find({
+  const filter = {
     name: { $regex: escapeRegExp(q), $options: "i" },
     country: { $in: ALLOWED_COUNTRIES },
     healthy: { $ne: false },
-  })
+  };
+  if (typeof language === "string" && language.length) {
+    filter.languages = language.toLowerCase();
+  }
+
+  const docs = await LiveChannel.find(filter)
     .sort({ name: 1 })
     .lean();
 
@@ -143,9 +151,9 @@ async function searchChannelsInDb(q) {
   return channels;
 }
 
-async function getChannels(category) {
+async function getChannels(category, language) {
   try {
-    const dbChannels = await getChannelsFromDb(category);
+    const dbChannels = await getChannelsFromDb(category, language);
     if (dbChannels) return dbChannels;
   } catch (err) {
     console.error("Live TV DB channels error, falling back to M3U:", err.message);
@@ -176,10 +184,33 @@ router.get("/categories", (req, res) => {
 });
 
 // -----------------------------
+// GET /api/livetv/languages
+// -----------------------------
+router.get("/languages", async (req, res) => {
+  try {
+    if (mongoose.connection.readyState !== 1) {
+      return res.json({ languages: [] });
+    }
+    const rows = await LiveChannel.aggregate([
+      { $match: { country: { $in: ALLOWED_COUNTRIES }, healthy: { $ne: false } } },
+      { $unwind: "$languages" },
+      { $group: { _id: "$languages", count: { $sum: 1 } } },
+      { $sort: { count: -1 } },
+    ]);
+    const languages = rows.map((row) => ({ code: row._id, count: row.count }));
+    return res.json({ languages });
+  } catch (err) {
+    console.error("Live TV languages error:", err.message);
+    return res.json({ languages: [] });
+  }
+});
+
+// -----------------------------
 // GET /api/livetv/channels?category=sports&page=1&limit=24
 // -----------------------------
 router.get("/channels", async (req, res) => {
   const category = (req.query.category || "sports").toLowerCase();
+  const language = (req.query.language || "").trim().slice(0, 8);
   const page = Math.max(1, parseInt(req.query.page) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 24));
 
@@ -188,7 +219,7 @@ router.get("/channels", async (req, res) => {
   }
 
   try {
-    const channels = await getChannels(category);
+    const channels = await getChannels(category, language);
     const total = channels.length;
     const start = (page - 1) * limit;
 
@@ -210,6 +241,7 @@ router.get("/channels", async (req, res) => {
 // -----------------------------
 router.get("/search", async (req, res) => {
   const q = (req.query.q || "").trim().slice(0, 100);
+  const language = (req.query.language || "").trim().slice(0, 8);
 
   if (!q) {
     return res.status(400).json({ error: "Search query (q) is required" });
@@ -217,7 +249,7 @@ router.get("/search", async (req, res) => {
 
   try {
     try {
-      const dbChannels = await searchChannelsInDb(q);
+      const dbChannels = await searchChannelsInDb(q, language);
       if (dbChannels) {
         return res.json({ channels: dbChannels, total: dbChannels.length });
       }

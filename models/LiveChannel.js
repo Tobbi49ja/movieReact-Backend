@@ -32,6 +32,7 @@ const liveChannelSchema = new mongoose.Schema(
       type: [String],
       default: [],
     },
+    languages: { type: [String], default: [], index: true },
     group: {
       type: String,
       default: '',
