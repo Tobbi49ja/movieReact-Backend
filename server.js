@@ -202,6 +202,9 @@ app.use('/api/legal', legalRoutes);
 const faqRoutes = require('./Routes/faq');
 app.use('/api/faq', faqRoutes);
 
+const complaintRoutes = require('./Routes/complaints');
+app.use('/api/complaints', complaintRoutes);
+
 const notificationRoutes = require('./Routes/notifications');
 app.use('/api/notifications', notificationRoutes);
 
