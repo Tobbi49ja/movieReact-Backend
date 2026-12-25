@@ -211,6 +211,9 @@ app.use('/api/devices', deviceRoutes);
 const downloadRoutes = require('./Routes/downloads');
 app.use('/api/downloads', downloadRoutes);
 
+const progressRoutes = require('./Routes/progress');
+app.use('/api/progress', progressRoutes);
+
 const subtitleRoutes = require('./Routes/subtitles');
 app.use('/api/subtitles', subtitleRoutes);
 
