@@ -71,18 +71,23 @@ router.put('/', protect, async (req, res) => {
     const item = sanitizeItem(req.body);
     if (!item) return res.status(400).json({ success: false, error: 'Invalid item' });
     try {
-      await WatchProgress.updateOne(
-        {
-          user: req.user.id,
-          mediaType: item.mediaType,
-          tmdbId: item.tmdbId,
-          season: item.season,
-          episode: item.episode,
-          watchedAt: { $lt: item.watchedAt },
-        },
-        { $set: item },
-        { upsert: true }
-      );
+const update = { ...item };
+if (item.positionSec === 0) {
+  delete update.positionSec;
+  delete update.durationSec;
+}
+await WatchProgress.updateOne(
+  {
+    user: req.user.id,
+    mediaType: item.mediaType,
+    tmdbId: item.tmdbId,
+    season: item.season,
+    episode: item.episode,
+    watchedAt: { $lt: item.watchedAt },
+  },
+  { $set: update },
+  { upsert: true }
+);
     } catch (err) {
       if (err.code !== 11000) throw err;
     }
@@ -106,20 +111,25 @@ router.post('/merge', protect, async (req, res) => {
     for (const raw of items) {
       const item = sanitizeItem(raw);
       if (!item) continue;
-      ops.push({
-        updateOne: {
-          filter: {
-            user: req.user.id,
-            mediaType: item.mediaType,
-            tmdbId: item.tmdbId,
-            season: item.season,
-            episode: item.episode,
-            watchedAt: { $lt: item.watchedAt },
-          },
-          update: { $set: item },
-          upsert: true,
-        },
-      });
+const update = { ...item };
+if (item.positionSec === 0) {
+  delete update.positionSec;
+  delete update.durationSec;
+}
+ops.push({
+  updateOne: {
+    filter: {
+      user: req.user.id,
+      mediaType: item.mediaType,
+      tmdbId: item.tmdbId,
+      season: item.season,
+      episode: item.episode,
+      watchedAt: { $lt: item.watchedAt },
+    },
+    update: { $set: update },
+    upsert: true,
+  },
+});
     }
 
     if (ops.length > 0) {
